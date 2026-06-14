@@ -6,11 +6,8 @@ import fitz  # PyMuPDF
 import numpy as np
 import cv2
 from docx import Document
-import pandas as pd
 
 from ocr_engine import OCREngine
-from table_engine import TableEngine
-from layout_engine import LayoutEngine
 from config import load_config
 from translator import translator_instance
 
@@ -19,8 +16,6 @@ class TranscriptorFrame(wx.Frame):
         super().__init__(None, title="Modo Documentos - PaddleOCR Scanner", size=(700, 750))
         self.config = config or load_config()
         self.ocr = None
-        self.table = None
-        self.layout = None
         self.InitUI()
 
     def InitUI(self):
@@ -66,11 +61,8 @@ class TranscriptorFrame(wx.Frame):
         opt_sizer.Add(mode_sizer, 0, wx.EXPAND)
         
         # Checkboxes
-        self.chk_tables = wx.CheckBox(self.main_panel, label="Forzar detección OCR de tablas en imágenes (Si están escaneadas)")
-        self.chk_tables.SetValue(True)
         self.chk_page_breaks = wx.CheckBox(self.main_panel, label="Mantener saltos de página")
         self.chk_page_breaks.SetValue(True)
-        opt_sizer.Add(self.chk_tables, 0, wx.ALL, 5)
         opt_sizer.Add(self.chk_page_breaks, 0, wx.ALL, 5)
         content_sizer.Add(opt_sizer, 0, wx.EXPAND | wx.ALL, 10)
 
@@ -79,11 +71,9 @@ class TranscriptorFrame(wx.Frame):
         out_sizer = wx.StaticBoxSizer(out_box, wx.HORIZONTAL)
         self.rb_txt = wx.RadioButton(self.main_panel, label="Texto (.txt)", style=wx.RB_GROUP)
         self.rb_word = wx.RadioButton(self.main_panel, label="Word (.docx)")
-        self.rb_excel = wx.RadioButton(self.main_panel, label="Excel (.xlsx)")
         self.rb_word.SetValue(True)
         out_sizer.Add(self.rb_txt, 1, wx.ALL, 5)
         out_sizer.Add(self.rb_word, 1, wx.ALL, 5)
-        out_sizer.Add(self.rb_excel, 1, wx.ALL, 5)
         content_sizer.Add(out_sizer, 0, wx.EXPAND | wx.ALL, 10)
 
         # 4. Progress and Logs
@@ -154,7 +144,6 @@ class TranscriptorFrame(wx.Frame):
             
             output_type = "txt"
             if self.rb_word.GetValue(): output_type = "docx"
-            elif self.rb_excel.GetValue(): output_type = "xlsx"
             
             output_path = os.path.join(os.path.dirname(path), os.path.splitext(os.path.basename(path))[0] + f"_procesado.{output_type}")
             
@@ -184,40 +173,14 @@ class TranscriptorFrame(wx.Frame):
                         self.ocr = OCREngine(self.config)
                         self.ocr.initialize()
                         
-                    if self.chk_tables.GetValue() and not self.layout:
-                        self.layout = LayoutEngine(self.config)
-                        self.layout.initialize()
-                        self.table = TableEngine(self.config)
-                        self.table.initialize()
-                        
                     pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
                     img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)
                     img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR if pix.n == 3 else cv2.COLOR_RGBA2BGR)
                     
-                    if self.chk_tables.GetValue() and self.layout:
-                        regions = self.layout.analyze_page(img)
-                        for reg in regions:
-                            x1, y1, x2, y2 = [int(v) for v in reg['bbox']]
-                            x1, y1 = max(0, x1), max(0, y1)
-                            x2, y2 = min(img.shape[1], x2), min(img.shape[0], y2)
-                            region_img = img[y1:y2, x1:x2]
-                            if region_img.size == 0: continue
-                            
-                            if reg['type'] == 'table':
-                                html = self.table.process_table_region(region_img)
-                                matrix = self.table.html_to_matrix(html)
-                                if matrix:
-                                    page_data["blocks"].append({"type": "table", "content": matrix})
-                            else:
-                                elements = self.ocr.scan_image(region_img)
-                                text_block = "\n".join([e.text for e in elements])
-                                if text_block.strip():
-                                    page_data["blocks"].append({"type": "text", "content": text_block})
-                    else:
-                        elements = self.ocr.scan_image(img)
-                        text_page = "\n".join([e.text for e in elements])
-                        if text_page.strip():
-                            page_data["blocks"].append({"type": "text", "content": text_page})
+                    elements = self.ocr.scan_image(img)
+                    text_page = "\n".join([e.text for e in elements])
+                    if text_page.strip():
+                        page_data["blocks"].append({"type": "text", "content": text_page})
                             
                 # Procesar carry over de la página anterior
                 if carry_over:
@@ -335,31 +298,8 @@ class TranscriptorFrame(wx.Frame):
                                 word_doc.add_paragraph("")
                             else:
                                 word_doc.add_paragraph(final_text)
-                        elif output_type == "xlsx":
-                            all_text_data.append({"Pagina": p_data["page_num"], "Tipo": "Texto", "Contenido": final_text})
                         else:
                             all_text_data.append(final_text + "\n\n")
-                            
-                    elif b["type"] == "table":
-                        t_matrix = translated if mode_idx == 1 else original
-                        # Híbrido en tablas: original + (traducido)
-                        if mode_idx == 2 and translated:
-                            t_matrix = []
-                            for r_idx, row in enumerate(original):
-                                new_row = []
-                                for c_idx, cell in enumerate(row):
-                                    t_c = translated[r_idx][c_idx] if r_idx < len(translated) and c_idx < len(translated[r_idx]) else ""
-                                    new_row.append(f"{cell}\n({t_c})")
-                                t_matrix.append(new_row)
-                                
-                        if output_type == "docx":
-                            self.AddTableToDoc(word_doc, t_matrix)
-                        elif output_type == "xlsx":
-                            for row in t_matrix:
-                                all_text_data.append({"Pagina": p_data["page_num"], "Tipo": "Tabla", "Contenido": " | ".join(row)})
-                        else:
-                            table_str = "\n".join([" | ".join(row) for row in t_matrix])
-                            all_text_data.append(f"[TABLA PÁG {p_data['page_num']}]\n{table_str}\n")
                             
                 if output_type == "docx" and p_data["page_num"] < total and self.chk_page_breaks.GetValue():
                     word_doc.add_page_break()
@@ -367,8 +307,6 @@ class TranscriptorFrame(wx.Frame):
             self.Log("Guardando resultados...")
             if output_type == "docx":
                 word_doc.save(output_path)
-            elif output_type == "xlsx":
-                pd.DataFrame(all_text_data).to_excel(output_path, index=False)
             else:
                 with open(output_path, "w", encoding="utf-8") as f:
                     f.writelines(all_text_data)

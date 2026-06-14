@@ -45,6 +45,7 @@ a = Analysis(
         'ctranslate2',          # Motor offline
         'sentencepiece',        # Tokenizador
         'fitz',                 # PyMuPDF
+        'pymupdf',              # PyMuPDF core
         'docx'                  # python-docx
     ],
     runtime_hooks=['runtime_hook_ctranslate2.py'], # Inyección de DLLs al iniciar
