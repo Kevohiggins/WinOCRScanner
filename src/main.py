@@ -18,7 +18,7 @@ from difflib import SequenceMatcher
 from config import load_config, save_config, CONFIG_FILE, get_effective_config, VERSION, get_base_path
 from tts_engine import TTSEngine
 from ocr_engine import OCREngine
-from screen_capture import capture_screen, capture_active_window
+from screen_capture import capture_screen, capture_active_window, is_black_frame, PersistentWGCCapture
 from navigator import ElementNavigator
 from shadow_manager import ShadowManager
 from translator import translator_instance
@@ -29,6 +29,18 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelna
 logger = logging.getLogger("main")
 
 MOD_MAP = {"ctrl": win32con.MOD_CONTROL, "alt": win32con.MOD_ALT, "shift": win32con.MOD_SHIFT, "win": win32con.MOD_WIN}
+DYNAMIC_LEVELS = {
+    10:  (7, 0.10, 600), # Nivel 1 (Mínima)
+    20:  (6, 0.15, 400), # Nivel 2
+    30:  (5, 0.25, 250), # Nivel 3
+    40:  (4, 0.35, 120), # Nivel 4
+    50:  (3, 0.50, 60),  # Nivel 5 (Medio)
+    60:  (2, 0.65, 30),  # Nivel 6
+    70:  (2, 0.75, 15),  # Nivel 7
+    80:  (1, 0.85, 8),   # Nivel 8
+    90:  (1, 0.95, 4),   # Nivel 9
+    100: (1, 0.99, 2)    # Nivel 10 (Máxima)
+}
 VK_MAP = {
     "enter": 0x0D, "esc": 0x1B, "space": 0x20, "tab": 0x09, "backspace": 0x08, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
     "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73, "f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77, "f9": 0x78, "f10": 0x79, "f11": 0x7A, "f12": 0x7B, "apps": 0x5D, "menu": 0x5D
@@ -278,7 +290,7 @@ class WinOCRScanner:
 
     def _on_scan_screen(self): 
         img, ox, oy = capture_screen()
-        if np.mean(img[::10, ::10]) < 0.1:
+        if is_black_frame(img):
             self.tts.play_error()
             self.tts.speak("Es necesario desactivar la cortina de pantalla antes de escanear.")
             threading.Thread(target=self._release_modifiers, daemon=True).start()
@@ -288,7 +300,7 @@ class WinOCRScanner:
 
     def _on_scan_window(self): 
         img, ox, oy = capture_active_window()
-        if np.mean(img[::10, ::10]) < 0.1:
+        if is_black_frame(img):
             self.tts.play_error()
             self.tts.speak("Es necesario desactivar la cortina de pantalla antes de escanear.")
             threading.Thread(target=self._release_modifiers, daemon=True).start()
@@ -310,7 +322,7 @@ class WinOCRScanner:
             self.is_dynamic_running = False; self.tts.play_error(); self.tts.speak("Escaneo dinámico detenido.")
         else:
             img, ox, oy = capture_active_window() if self.config.get("dynamic_target") == "window" else capture_screen()
-            if np.mean(img) < 0.1:
+            if is_black_frame(img):
                 self.tts.play_error()
                 self.tts.speak("Es necesario desactivar la cortina de pantalla antes de escanear.")
                 return
@@ -432,7 +444,7 @@ class WinOCRScanner:
                     img, ox, oy = img_data
                 else:
                     img, ox, oy = capture_active_window() if mode == "window" else capture_screen()
-                    if np.mean(img) < 0.1:
+                    if is_black_frame(img):
                         self.tts.play_error()
                         self.tts.speak("Es necesario desactivar la cortina de pantalla antes de escanear.")
                         return

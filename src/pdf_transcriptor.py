@@ -5,7 +5,6 @@ import time
 import fitz  # PyMuPDF
 import numpy as np
 import cv2
-from docx import Document
 
 from ocr_engine import OCREngine
 from config import load_config
@@ -211,6 +210,7 @@ class TranscriptorFrame(wx.Frame):
             
             word_doc = None
             if output_type == "docx":
+                from docx import Document
                 word_doc = Document()
             
             extracted_pages = []

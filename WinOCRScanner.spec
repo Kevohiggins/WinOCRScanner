@@ -16,7 +16,7 @@ datas += collect_data_files('winocr')
 datas += collect_data_files('sentencepiece')
 datas += collect_data_files('accessible_output2')
 
-binaries = []
+binaries = collect_dynamic_libs('windows_capture')
 
 # CTranslate2 (Motor de Traducción Offline): 
 # Copiamos manualmente sus DLLs a su carpeta interna para el empaquetado seguro
@@ -46,7 +46,8 @@ a = Analysis(
         'sentencepiece',        # Tokenizador
         'fitz',                 # PyMuPDF
         'pymupdf',              # PyMuPDF core
-        'docx'                  # python-docx
+        'docx',                 # python-docx
+        'windows_capture'       # Windows Graphics Capture (WGC)
     ],
     runtime_hooks=['runtime_hook_ctranslate2.py'], # Inyección de DLLs al iniciar
     excludes=[

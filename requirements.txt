@@ -8,3 +8,4 @@ ctranslate2
 sentencepiece
 accessible-output2
 libloader
+windows-capture

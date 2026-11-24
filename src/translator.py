@@ -9,9 +9,6 @@ import zipfile
 import shutil
 import time
 
-import ctranslate2
-import sentencepiece as spm
-
 logger = logging.getLogger("TranslatorMETA")
 logger.setLevel(logging.INFO)
 
@@ -148,6 +145,8 @@ class Translator:
             return None, None
             
         try:
+            import ctranslate2
+            import sentencepiece as spm
             translator = ctranslate2.Translator(ct2_dir, device="cpu", compute_type="int8")
             sp_processor = spm.SentencePieceProcessor(model_file=sp_path)
             self._loaded_models[pair_key] = (translator, sp_processor)
