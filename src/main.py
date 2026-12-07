@@ -330,107 +330,66 @@ class WinOCRScanner:
             self.tts.play_scan_start(); self.tts.speak("Escaneo dinámico activado.")
             threading.Thread(target=self._dynamic_scan_loop, daemon=True).start()
 
+    def _speak_with_optional_translate(self, text: str) -> None:
+        if self.config.get("translate_enabled"):
+            text = translator_instance.translate(
+                text,
+                self.config.get("translate_from", "en"),
+                self.config.get("translate_to", "es"),
+                translate_type=self.config.get("translate_type", "disabled"),
+                service=self.config.get("translate_service", "google"),
+                swap=self.config.get("translate_swap", False),
+            )
+        self.tts.speak(text, interrupt=self.config.get("dynamic_interrupt", False))
+
     def _dynamic_scan_loop(self):
         prev_text = ""
-        prev_elements_texts = set()
+        prev_elements_texts: set[str] = set()
         prev_small_img = None
+        LEVELS = {
+            10: (7, 0.10, 600), 20: (6, 0.15, 400), 30: (5, 0.25, 250), 40: (4, 0.35, 120), 50: (3, 0.50, 60),
+            60: (2, 0.65, 30),  70: (2, 0.75, 15),  80: (1, 0.85, 8),   90: (1, 0.95, 4),   100: (1, 0.99, 2),
+        }
         while self.is_dynamic_running:
             loop_start = time.time()
             try:
                 self._update_profile()
                 img, ox, oy = capture_active_window() if self.config.get("dynamic_target") == "window" else capture_screen()
-                
                 if np.mean(img) < 0.1:
                     time.sleep(1.0)
                     continue
 
                 img, ox, oy = self._apply_crops(img, ox, oy)
-
                 sens_val = int(self.config.get("dynamic_sensitivity", 50))
-                
-                small_img = cv2.resize(img, (128, 128), interpolation=cv2.INTER_NEAREST)
-                small_gray = small_img[:, :, 1]
-                
-                LEVELS = {
-                    10:  (7, 0.10, 600), # Nivel 1 (Mínima)
-                    20:  (6, 0.15, 400), # Nivel 2
-                    30:  (5, 0.25, 250), # Nivel 3
-                    40:  (4, 0.35, 120), # Nivel 4
-                    50:  (3, 0.50, 60),  # Nivel 5 (Medio)
-                    60:  (2, 0.65, 30),  # Nivel 6
-                    70:  (2, 0.75, 15),  # Nivel 7
-                    80:  (1, 0.85, 8),   # Nivel 8
-                    90:  (1, 0.95, 4),   # Nivel 9
-                    100: (1, 0.99, 2)    # Nivel 10 (Máxima)
-                }
-                
-                level_key = min(LEVELS.keys(), key=lambda k: abs(k - sens_val))
-                min_len, threshold, pixel_threshold = LEVELS[level_key]
+                small_gray = cv2.resize(img, (128, 128), interpolation=cv2.INTER_NEAREST)[:, :, 1]
+                min_len, threshold, pixel_threshold = LEVELS[min(LEVELS.keys(), key=lambda k: abs(k - sens_val))]
 
-                if prev_small_img is not None:
-                    diff = cv2.absdiff(small_gray, prev_small_img)
-                    changed_pixels = np.sum(diff > 15)
-                    
-                    if changed_pixels < pixel_threshold:
-                        elapsed = time.time() - loop_start
-                        remaining = max(0.1, float(self.config.get("dynamic_interval", 1.0)) - elapsed)
-                        time.sleep(remaining)
-                        continue
-                
+                if prev_small_img is not None and np.sum(cv2.absdiff(small_gray, prev_small_img) > 15) < pixel_threshold:
+                    time.sleep(max(0.1, float(self.config.get("dynamic_interval", 1.0)) - (time.time() - loop_start)))
+                    continue
+
                 prev_small_img = small_gray.copy()
-
-                with self._scan_lock: elements = self.ocr.scan_image(img)
+                with self._scan_lock:
+                    elements = self.ocr.scan_image(img)
                 self._last_elements = elements
                 elements = self.shadow.filter_elements(elements)
+                texts = [e.text.strip() for e in elements if len(e.text.strip()) >= min_len]
 
                 if self.config.get("dynamic_diff_mode", False):
-                    current_texts = [e.text.strip() for e in elements if len(e.text.strip()) >= min_len]
-                    new_texts = []
-                    
-                    for txt in current_texts:
-                        is_present = False
-                        for seen in prev_elements_texts:
-                            if SequenceMatcher(None, txt.lower(), seen.lower()).ratio() >= threshold:
-                                is_present = True; break
-                        
-                        if not is_present:
-                            new_texts.append(txt)
-                    
-                    prev_elements_texts = set(current_texts)
-                    
+                    new_texts = [t for t in texts if not any(SequenceMatcher(None, t.lower(), s.lower()).ratio() >= threshold for s in prev_elements_texts)]
+                    prev_elements_texts = set(texts)
                     if new_texts:
-                        new_text = " ".join(new_texts)
-                        if self.config.get("translate_enabled"):
-                            from_code = self.config.get("translate_from", "en")
-                            to_code = self.config.get("translate_to", "es")
-                            new_text = translator_instance.translate(
-                                new_text, from_code, to_code, 
-                                translate_type=self.config.get("translate_type", "disabled"),
-                                service=self.config.get("translate_service", "google"),
-                                swap=self.config.get("translate_swap", False)
-                            )
-                        self.tts.speak(new_text, interrupt=self.config.get("dynamic_interrupt", False))
+                        self._speak_with_optional_translate(" ".join(new_texts))
                 else:
                     prev_elements_texts.clear()
-                    filtered_elements = [e for e in elements if len(e.text.strip()) >= min_len]
-                    full_text = " ".join([e.text for e in filtered_elements]).strip()
+                    full_text = " ".join(texts)
                     if full_text and SequenceMatcher(None, prev_text, full_text).ratio() < threshold:
                         prev_text = full_text
-                        if self.config.get("translate_enabled"):
-                            from_code = self.config.get("translate_from", "en")
-                            to_code = self.config.get("translate_to", "es")
-                            full_text = translator_instance.translate(
-                                full_text, from_code, to_code, 
-                                translate_type=self.config.get("translate_type", "disabled"),
-                                service=self.config.get("translate_service", "google"),
-                                swap=self.config.get("translate_swap", False)
-                            )
-                        self.tts.speak(full_text, interrupt=self.config.get("dynamic_interrupt", False))
-            except Exception as e: logger.error(f"Error dinámico: {e}")
-            
-            elapsed = time.time() - loop_start
-            remaining = max(0, float(self.config.get("dynamic_interval", 1.0)) - elapsed)
-            time.sleep(remaining)
+                        self._speak_with_optional_translate(full_text)
+            except Exception as e:
+                logger.error(f"Error dinámico: {e}")
+
+            time.sleep(max(0, float(self.config.get("dynamic_interval", 1.0)) - (time.time() - loop_start)))
 
     def _start_scan(self, mode, img_data=None):
         if self._scan_lock.locked(): return

@@ -31,62 +31,38 @@ class OCREngine:
             import winocr
             from winrt.windows.media.ocr import OcrEngine as WinRTOcr
             self._ocr_module = winocr
-            
-            # 1. Detectamos qué hay instalado de verdad en el Windows del usuario
             try:
                 self.available_langs = [l.language_tag for l in WinRTOcr.available_recognizer_languages]
-                logger.info(f"OCREngine: Lenguajes OCR detectados en el sistema: {self.available_langs}")
+                logger.info(f"OCREngine: Lenguajes OCR detectados: {self.available_langs}")
             except Exception as e:
-                logger.warning(f"No se pudo listar los lenguajes OCR de WinRT: {e}")
+                logger.warning(f"No se pudo listar lenguajes WinRT: {e}")
                 self.available_langs = []
 
-            # 2. Lógica de selección inteligente (Fallback)
-            requested_lang = self.config.get("ocr_language", "es")
-            
-            # Mapeo de nombres amigables a tags de Windows
             lang_map = {
-                "latin": "en-US", "english": "en-US",
-                "spanish": "es-ES", "es": "es-ES",
-                "japanese": "ja-JP", "ja": "ja-JP",
-                "chinese": "zh-Hans",
-                "korean": "ko-KR",
-                "russian": "ru-RU", "cyrillic": "ru-RU"
+                "latin": "en-US", "english": "en-US", "spanish": "es-ES", "es": "es-ES",
+                "japanese": "ja-JP", "ja": "ja-JP", "chinese": "zh-Hans", "korean": "ko-KR",
+                "russian": "ru-RU", "cyrillic": "ru-RU",
             }
-            
-            target = lang_map.get(requested_lang, requested_lang)
-            
-            # Si el pedido no está, buscamos alternativas
+            req = self.config.get("ocr_language", "es")
+            target = lang_map.get(req, req)
             if target not in self.available_langs:
-                logger.info(f"OCREngine: El lenguaje '{target}' no está instalado.")
-                
-                # Intentamos buscar por prefijo (ej: si pide 'es' y hay 'es-ES')
-                prefix_match = next((l for l in self.available_langs if l.startswith(target.split('-')[0])), None)
-                
-                if prefix_match:
-                    target = prefix_match
-                    logger.info(f"OCREngine: Usando coincidencia por prefijo: {target}")
-                elif "es-ES" in self.available_langs:
-                    target = "es-ES"
-                elif "es-MX" in self.available_langs:
-                    target = "es-MX"
-                elif "en-US" in self.available_langs:
-                    target = "en-US"
-                elif self.available_langs:
-                    target = self.available_langs[0]
-                else:
-                    logger.error("OCREngine: ¡No hay NINGÚN paquete de OCR instalado en Windows!")
+                prefix = target.split("-")[0]
+                target = next(
+                    (c for c in [
+                        next((l for l in self.available_langs if l.startswith(prefix)), None),
+                        "es-ES", "es-MX", "en-US",
+                        self.available_langs[0] if self.available_langs else None,
+                    ] if c and c in self.available_langs),
+                    "",
+                )
+                if not target:
                     raise RuntimeError("No se detectaron paquetes de idioma OCR. Instala uno en Configuración de Windows.")
 
             self.active_lang = target
-            logger.info(f"OCREngine: Lenguaje activo final: {self.active_lang}")
-
-            # Prueba de fuego con el lenguaje elegido
-            dummy_img = np.zeros((64, 64, 3), dtype=np.uint8)
-            self._ocr_module.recognize_cv2_sync(dummy_img, self.active_lang)
-            logger.info("OCREngine: Motor nativo WinOCR (WinRT) verificado correctamente.")
-            
+            self._ocr_module.recognize_cv2_sync(np.zeros((64, 64, 3), dtype=np.uint8), self.active_lang)
+            logger.info(f"OCREngine: WinOCR ({self.active_lang}) verificado.")
         except Exception as e:
-            logger.error(f"Error crítico inicializando el OCR de Windows: {e}")
+            logger.error(f"Error crítico inicializando WinOCR: {e}")
             raise
 
     def scan_image(self, image: np.ndarray) -> list[DetectedElement]:

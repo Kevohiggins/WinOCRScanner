@@ -188,63 +188,46 @@ class TranscriptorFrame(wx.Frame):
         except Exception as e:
             self.Log(f"Error insertando tabla en Word: {e}")
 
-    def ProcessWorker(self, path):
+    def ProcessWorker(self, path: str) -> None:
         import concurrent.futures
+        import re
         try:
-            mode_idx = self.cb_mode.GetSelection() # 0: Transcribe, 1: Translate, 2: Hybrid
-            
+            mode_idx = self.cb_mode.GetSelection()
             eff_config = self.config.get("global", {}).copy()
-            target_lang = eff_config.get("translate_to", "es")
             eff_config["translate_enabled"] = True
-            eff_config["translate_type"] = "online" if eff_config.get("translate_type", "disabled") == "disabled" else eff_config.get("translate_type", "online")
+            if eff_config.get("translate_type", "disabled") == "disabled":
+                eff_config["translate_type"] = "online"
 
             doc = fitz.open(path)
             total = len(doc)
-            self.Log(f"Archivo abierto: {os.path.basename(path)}")
-            self.Log(f"Total de páginas: {total}")
-            
-            output_type = "txt"
-            if self.rb_word.GetValue(): output_type = "docx"
-            
-            output_path = os.path.join(os.path.dirname(path), os.path.splitext(os.path.basename(path))[0] + f"_procesado.{output_type}")
-            
-            word_doc = None
-            if output_type == "docx":
-                from docx import Document
-                word_doc = Document()
-            
-            extracted_pages = []
-            carry_over = ""
+            self.Log(f"Archivo abierto: {os.path.basename(path)}\nTotal de páginas: {total}")
 
-            # --- FASE 1: EXTRACCIÓN ---
+            output_type = "docx" if self.rb_word.GetValue() else "txt"
+            base = os.path.splitext(os.path.basename(path))[0]
+            output_path = os.path.join(os.path.dirname(path), f"{base}_procesado.{output_type}")
+
+            extracted_pages: list[dict] = []
+            carry_over = ""
             self.Log("--- FASE 1: EXTRACCIÓN ---")
             for i in range(total):
-                wx.CallAfter(self.gauge.SetValue, int(((i+1)/total)*100))
+                wx.CallAfter(self.gauge.SetValue, int(((i + 1) / total) * 100))
                 page = doc.load_page(i)
-                
-                page_data = {"page_num": i+1, "blocks": []} # blocks: [{'type': 'text'/'table', 'content': ...}]
-                
+                page_data: dict = {"page_num": i + 1, "blocks": []}
                 native_text = page.get_text("text").strip()
-                
-                if native_text and len(native_text) > 20:
-                    self.Log(f"Página {i+1}: Texto nativo detectado.")
+                if len(native_text) > 20:
                     page_data["blocks"].append({"type": "text", "content": native_text})
                 else:
-                    self.Log(f"Página {i+1}: Imagen detectada. OCR...")
+                    self.Log(f"Página {i + 1}: Imagen detectada. OCR...")
                     if not self.ocr:
                         self.ocr = OCREngine(self.config)
                         self.ocr.initialize()
-                        
                     pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
-                    img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)
-                    img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR if pix.n == 3 else cv2.COLOR_RGBA2BGR)
-                    
-                    elements = self.ocr.scan_image(img)
-                    text_page = reconstruct_text(elements)
+                    raw = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)
+                    img = cv2.cvtColor(raw, cv2.COLOR_RGB2BGR if pix.n == 3 else cv2.COLOR_RGBA2BGR)
+                    text_page = reconstruct_text(self.ocr.scan_image(img))
                     if text_page.strip():
                         page_data["blocks"].append({"type": "text", "content": text_page})
-                            
-                # Procesar carry over de la página anterior
+
                 if carry_over:
                     first_text = next((b for b in page_data["blocks"] if b["type"] == "text"), None)
                     if first_text and first_text["content"]:
@@ -254,128 +237,85 @@ class TranscriptorFrame(wx.Frame):
                         page_data["blocks"].insert(0, {"type": "text", "content": carry_over})
                     carry_over = ""
 
-                # Evaluar si la página actual quedó cortada (solo miramos el último bloque si es de texto)
-                if page_data["blocks"]:
-                    last_block = page_data["blocks"][-1]
-                    if last_block["type"] == "text":
-                        content = last_block["content"].strip()
-                        # Si no termina en un signo de puntuación de cierre
-                        if content and not content[-1] in ".!?:\"'”)]>":
-                            import re
-                            matches = list(re.finditer(r'[.!?:]+(?=\s|$|\n)', content))
-                            if matches:
-                                split_idx = matches[-1].end()
-                                carry_over = content[split_idx:].strip()
-                                last_block["content"] = content[:split_idx].strip()
-                            else:
-                                carry_over = content
-                                page_data["blocks"].pop()
-
+                if page_data["blocks"] and page_data["blocks"][-1]["type"] == "text":
+                    content = page_data["blocks"][-1]["content"].strip()
+                    if content and content[-1] not in ".!?:\"'”)]>":
+                        matches = list(re.finditer(r'[.!?:]+(?=\s|$|\n)', content))
+                        if matches:
+                            split_idx = matches[-1].end()
+                            carry_over = content[split_idx:].strip()
+                            page_data["blocks"][-1]["content"] = content[:split_idx].strip()
+                        else:
+                            carry_over = content
+                            page_data["blocks"].pop()
                 extracted_pages.append(page_data)
 
-            # Si sobró algo en la última página, lo devolvemos
             if carry_over and extracted_pages:
                 extracted_pages[-1]["blocks"].append({"type": "text", "content": carry_over})
 
-            # --- FASE 2: TRADUCCIÓN ---
             if mode_idx in (1, 2):
                 self.Log("--- FASE 2: TRADUCCIÓN ---")
                 wx.CallAfter(self.gauge.SetValue, 0)
-                
                 t_type = eff_config.get("translate_type", "online")
                 t_from = eff_config.get("translate_from", "en")
                 t_to = eff_config.get("translate_to", "es")
                 service = eff_config.get("translate_service", "google")
                 swap = eff_config.get("translate_swap", False)
-                parallel_pages = int(eff_config.get("translate_parallel_pages", 5))
-                
-                def translate_page(p_data):
-                    # Unir todos los bloques de texto de la página
+                workers = max(1, int(eff_config.get("translate_parallel_pages", 5))) if t_type == "online" else 1
+
+                def translate_page(p_data: dict) -> dict:
                     text_blocks = [b for b in p_data["blocks"] if b["type"] == "text"]
                     if text_blocks:
-                        combined_text = "\n\n===SPLIT===\n\n".join([b["content"] for b in text_blocks])
-                        translated_text = translator_instance.translate(combined_text, t_from, t_to, translate_type=t_type, service=service, swap=swap)
-                        translated_parts = translated_text.split("\n\n===SPLIT===\n\n")
-                        
-                        # Asignar de vuelta (fallback si falla el split)
-                        if len(translated_parts) == len(text_blocks):
-                            for idx, b in enumerate(text_blocks):
-                                b["translated_content"] = translated_parts[idx]
+                        combined = "\n\n===SPLIT===\n\n".join(b["content"] for b in text_blocks)
+                        translated = translator_instance.translate(combined, t_from, t_to, translate_type=t_type, service=service, swap=swap)
+                        parts = translated.split("\n\n===SPLIT===\n\n")
+                        if len(parts) == len(text_blocks):
+                            for b, part in zip(text_blocks, parts):
+                                b["translated_content"] = part
                         else:
-                            text_blocks[0]["translated_content"] = translated_text
-                            for b in text_blocks[1:]: b["translated_content"] = ""
-                    
-                    # Traducir tablas (por celda)
-                    for b in p_data["blocks"]:
-                        if b["type"] == "table":
-                            t_matrix = []
-                            for row in b["content"]:
-                                t_row = []
-                                for cell in row:
-                                    if cell.strip():
-                                        t_cell = translator_instance.translate(cell, t_from, t_to, translate_type=t_type, service=service, swap=swap)
-                                        t_row.append(t_cell)
-                                    else:
-                                        t_row.append("")
-                                t_matrix.append(t_row)
-                            b["translated_content"] = t_matrix
-                            
+                            text_blocks[0]["translated_content"] = translated
+                            for b in text_blocks[1:]:
+                                b["translated_content"] = ""
                     return p_data
 
-                if t_type == "online" and parallel_pages > 1:
-                    self.Log(f"Traduciendo con {parallel_pages} páginas en paralelo...")
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=parallel_pages) as executor:
-                        futures = [executor.submit(translate_page, p) for p in extracted_pages]
-                        for i, future in enumerate(futures):
-                            extracted_pages[i] = future.result()
-                            wx.CallAfter(self.gauge.SetValue, int(((i+1)/total)*100))
-                else:
-                    self.Log("Traduciendo páginas secuencialmente (Aceleración Lotes Offline activa)...")
-                    for i, p in enumerate(extracted_pages):
-                        extracted_pages[i] = translate_page(p)
-                        wx.CallAfter(self.gauge.SetValue, int(((i+1)/total)*100))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, max(1, total))) as executor:
+                    futures = [executor.submit(translate_page, p) for p in extracted_pages]
+                    for i, future in enumerate(futures):
+                        extracted_pages[i] = future.result()
+                        wx.CallAfter(self.gauge.SetValue, int(((i + 1) / total) * 100))
 
-            # --- FASE 3: ARMADO DEL ARCHIVO ---
             self.Log("--- FASE 3: ARMADO DE ARCHIVO ---")
-            all_text_data = []
-            
+            word_doc = None
+            if output_type == "docx":
+                from docx import Document
+                word_doc = Document()
+
+            all_text: list[str] = []
+            page_breaks = self.chk_page_breaks.GetValue()
             for p_data in extracted_pages:
                 for b in p_data["blocks"]:
-                    original = b["content"]
-                    translated = b.get("translated_content", "")
-                    
-                    if b["type"] == "text":
-                        if mode_idx == 0:
-                            final_text = original
-                        elif mode_idx == 1:
-                            final_text = translated
-                        elif mode_idx == 2:
-                            final_text = f"{original}\n{translated}\n"
-                            
-                        if output_type == "docx":
-                            if mode_idx == 2:
-                                word_doc.add_paragraph(original)
-                                pg_trans = word_doc.add_paragraph(translated)
-                                # italic formating if needed
-                                word_doc.add_paragraph("")
-                            else:
-                                word_doc.add_paragraph(final_text)
+                    orig, trans = b["content"], b.get("translated_content", "")
+                    final_text = orig if mode_idx == 0 else (trans if mode_idx == 1 else f"{orig}\n{trans}\n")
+                    if word_doc is not None:
+                        if mode_idx == 2:
+                            word_doc.add_paragraph(orig)
+                            word_doc.add_paragraph(trans)
+                            word_doc.add_paragraph("")
                         else:
-                            all_text_data.append(final_text + "\n\n")
-                            
-                if output_type == "docx" and p_data["page_num"] < total and self.chk_page_breaks.GetValue():
+                            word_doc.add_paragraph(final_text)
+                    else:
+                        all_text.append(final_text + "\n\n")
+                if word_doc is not None and p_data["page_num"] < total and page_breaks:
                     word_doc.add_page_break()
 
-            self.Log("Guardando resultados...")
-            if output_type == "docx":
+            if word_doc is not None:
                 word_doc.save(output_path)
             else:
                 with open(output_path, "w", encoding="utf-8") as f:
-                    f.writelines(all_text_data)
+                    f.writelines(all_text)
 
             self.Log(f"¡ÉXITO! Archivo guardado en: {output_path}")
             wx.CallAfter(wx.MessageBox, "El documento ha sido procesado con éxito.", "Finalizado", wx.OK | wx.ICON_INFORMATION)
-            
         except Exception as e:
             self.Log(f"ERROR CRÍTICO: {e}")
             import traceback
