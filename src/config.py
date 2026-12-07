@@ -24,7 +24,7 @@ def get_system_ocr_lang():
     return "en" # Default seguro
 
 CONFIG_FILE = os.path.join(get_base_path(), "config.json")
-VERSION = "2.1"
+VERSION = "2.2"
 
 DEFAULT_CONFIG = {
     "global": {
@@ -35,7 +35,7 @@ DEFAULT_CONFIG = {
         "hotkey_screen": "ctrl+alt+s",
         "hotkey_window": "ctrl+alt+w",
         "hotkey_config": "ctrl+alt+c",
-        "hotkey_quit": "ctrl+alt+q",
+        "hotkey_quit": "ctrl+alt+f4",
         "dynamic_interval": 1.0,
         "hotkey_dynamic": "ctrl+alt+d",
         "dynamic_target": "screen",
@@ -61,8 +61,6 @@ DEFAULT_CONFIG = {
         "key_copy": "ctrl+c",
         "key_first": "home",
         "key_last": "end",
-        "key_skip_next": "right",
-        "key_skip_prev": "left",
         "key_repeat": "space",
         "hotkey_manual": "ctrl+alt+f1",
         "auto_rescan_after_click": False,
@@ -73,8 +71,8 @@ DEFAULT_CONFIG = {
         "translate_swap": False,
         "dynamic_interrupt": False,
         "hotkey_pdf": "ctrl+alt+p",
-        "key_word_next": "ctrl+right",
-        "key_word_prev": "ctrl+left"
+        "key_word_next": "right",
+        "key_word_prev": "left"
     },
     "profiles": {},
     "shadow_profiles": {}

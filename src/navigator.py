@@ -2,6 +2,8 @@ import ctypes
 import ctypes.wintypes
 import logging
 import time
+import unicodedata
+import winsound
 import win32api
 import win32con
 
@@ -88,10 +90,8 @@ class ElementNavigator:
             "key_copy":   ("ctrl+c", self._on_copy),
             "key_first":  ("home", self._on_first),
             "key_last":   ("end", self._on_last),
-            "key_skip_next": ("right", lambda: self._on_skip(5)),
-            "key_skip_prev": ("left", lambda: self._on_skip(-5)),
-            "key_word_next": ("ctrl+right", self._on_word_next),
-            "key_word_prev": ("ctrl+left", self._on_word_prev),
+            "key_word_next": ("right", self._on_word_next),
+            "key_word_prev": ("left", self._on_word_prev),
             "key_repeat": ("space", self._on_repeat)
         }
         
@@ -141,15 +141,43 @@ class ElementNavigator:
         return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
     def _handle_key(self, vk):
-        if vk not in self._hotkey_actions:
-            return False
-            
         current_mask = self._get_current_mask()
-        for target_mask, func in self._hotkey_actions[vk]:
-            if current_mask == target_mask:
-                return func()
-            
+        if vk in self._hotkey_actions:
+            for target_mask, func in self._hotkey_actions[vk]:
+                if current_mask == target_mask:
+                    return func()
+
+        if current_mask in (0, MOD_SHIFT):
+            ch_code = user32.MapVirtualKeyW(vk, 2) & 0xFFFF
+            if ch_code:
+                ch = chr(ch_code).lower()
+                if ch.isalnum():
+                    return self._on_first_letter(ch)
+
         return False
+
+    def _strip_accents(self, s):
+        return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+    def _on_first_letter(self, ch):
+        if not self.elements:
+            return True
+        target = self._strip_accents(ch.lower())
+        n = len(self.elements)
+        start = (self.index + 1) % n
+        for offset in range(n):
+            idx = (start + offset) % n
+            text = (self.elements[idx].text or "").strip()
+            if text and self._strip_accents(text[0].lower()) == target:
+                self.index = idx
+                self.word_index = -1
+                self._announce()
+                return True
+        try:
+            winsound.PlaySound("SystemAsterisk", winsound.SND_ALIAS | winsound.SND_ASYNC)
+        except Exception:
+            pass
+        return True
 
     def _on_next(self): self.word_index = -1; self.index = (self.index+1)%len(self.elements); self._announce(); return True
     def _on_prev(self): self.word_index = -1; self.index = (self.index-1)%len(self.elements); self._announce(); return True

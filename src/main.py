@@ -235,7 +235,7 @@ class WinOCRScanner:
         self.hotkey_frame.register(101, c.get("hotkey_screen", "ctrl+alt+s"))
         self.hotkey_frame.register(102, c.get("hotkey_window", "ctrl+alt+w"))
         self.hotkey_frame.register(103, c.get("hotkey_config", "ctrl+alt+c"))
-        self.hotkey_frame.register(104, c.get("hotkey_quit", "ctrl+alt+q"))
+        self.hotkey_frame.register(104, c.get("hotkey_quit", "ctrl+alt+f4"))
         self.hotkey_frame.register(105, c.get("hotkey_dynamic", "ctrl+alt+d"))
         self.hotkey_frame.register(106, c.get("hotkey_shadow_learn", "ctrl+alt+l"))
         self.hotkey_frame.register(107, c.get("hotkey_shadow_clear", "ctrl+alt+r"))

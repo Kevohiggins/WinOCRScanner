@@ -64,12 +64,12 @@ class ConfigWindow(wx.Dialog):
         "hotkey_config": "Abrir Configuración", "hotkey_quit": "Salir del Programa",
         "hotkey_dynamic": "Alternar Escaneo Dinámico", "hotkey_shadow_learn": "Aprender Sombras",
         "hotkey_shadow_clear": "Borrar Sombras", "hotkey_shadow_toggle": "Activar/Desactivar Sombras",
-        "key_first": "Primer Resultado", "key_skip_prev": "Retroceder 5 Resultados",
+        "key_first": "Primer Resultado",
         "key_prev": "Resultado Anterior",
         "key_word_prev": "Palabra Anterior",
         "key_word_next": "Palabra Siguiente",
         "key_next": "Resultado Siguiente",
-        "key_skip_next": "Avanzar 5 Resultados", "key_last": "Último Resultado", 
+        "key_last": "Último Resultado", 
         "key_copy": "Copiar Resultado", "key_repeat": "Repetir/Deletrear",
         "key_click": "Click Izquierdo", "key_double": "Doble Click",
         "key_right": "Click Derecho", "key_exit": "Salir de Navegación",
@@ -139,14 +139,29 @@ class ConfigWindow(wx.Dialog):
         self.tabs.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.on_tab_changed)
         
         # Botones Finales
+        bottom_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        reset_btn = wx.Button(self, label="Restablecer Atajos")
+        reset_btn.Bind(wx.EVT_BUTTON, self.on_reset_hotkeys)
+        bottom_sizer.Add(reset_btn, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
+        bottom_sizer.AddStretchSpacer()
+
         btn_sizer = wx.StdDialogButtonSizer()
         save_btn = wx.Button(self, wx.ID_OK, label="Guardar"); save_btn.SetDefault()
         btn_sizer.AddButton(save_btn); btn_sizer.AddButton(wx.Button(self, wx.ID_CANCEL, label="Cancelar"))
         btn_sizer.Realize()
-        main_sizer.Add(btn_sizer, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        bottom_sizer.Add(btn_sizer, 0, wx.ALIGN_CENTER_VERTICAL)
+        main_sizer.Add(bottom_sizer, 0, wx.EXPAND | wx.ALL, 10)
         
         self.SetSizer(main_sizer); self.update_ui_from_config()
         self.Bind(wx.EVT_BUTTON, self.on_save, id=wx.ID_OK)
+
+    def on_reset_hotkeys(self, event):
+        if wx.MessageBox("¿Restablecer todos los atajos a sus valores por defecto?", "Confirmar", wx.YES_NO | wx.ICON_QUESTION, self) != wx.YES:
+            return
+        from config import DEFAULT_CONFIG
+        for k, ctrl in self.hotkey_controls.items():
+            if k in DEFAULT_CONFIG:
+                ctrl.SetValue(DEFAULT_CONFIG[k])
 
     def on_tab_changed(self, event):
         if self.tabs.GetPageText(event.GetSelection()) == "Traducción":
