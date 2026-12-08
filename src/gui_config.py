@@ -215,6 +215,8 @@ class ConfigWindow(wx.Dialog):
         sizer.Add(wx.StaticLine(self.tab_general), 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 20)
         self.check_rescan = wx.CheckBox(self.tab_general, label="Reescanear automáticamente tras hacer click")
         sizer.Add(self.check_rescan, 0, wx.ALL, 20)
+        self.check_rescan_periodic = wx.CheckBox(self.tab_general, label="Reescaneo periódico en navegación (solo si cambia la pantalla)")
+        sizer.Add(self.check_rescan_periodic, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 20)
         
         rescan_sizer = wx.BoxSizer(wx.HORIZONTAL)
         rescan_sizer.Add(wx.StaticText(self.tab_general, label="Espera para el reescaneo (décimas):"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 20)
@@ -495,6 +497,7 @@ class ConfigWindow(wx.Dialog):
         self.shadow_burst.SetValue(int(c.get("shadow_burst_count", 4)))
         self.check_updates.SetValue(c.get("auto_check_updates", True))
         self.check_rescan.SetValue(c.get("auto_rescan_after_click", False))
+        self.check_rescan_periodic.SetValue(c.get("auto_rescan_periodic", False))
         self.rescan_delay.SetValue(int(c.get("auto_rescan_delay", 5)))
 
         self.dyn_target.SetSelection(0 if c.get("dynamic_target", "screen") == "screen" else 1)
@@ -537,6 +540,7 @@ class ConfigWindow(wx.Dialog):
         self.temp_config["shadow_burst_count"] = self.shadow_burst.GetValue()
         self.temp_config["auto_check_updates"] = self.check_updates.GetValue()
         self.temp_config["auto_rescan_after_click"] = self.check_rescan.GetValue()
+        self.temp_config["auto_rescan_periodic"] = self.check_rescan_periodic.GetValue()
         self.temp_config["auto_rescan_delay"] = self.rescan_delay.GetValue()
 
         self.temp_config["dynamic_target"] = "screen" if self.dyn_target.GetSelection() == 0 else "window"

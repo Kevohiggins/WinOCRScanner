@@ -391,6 +391,30 @@ class WinOCRScanner:
 
             time.sleep(max(0, float(self.config.get("dynamic_interval", 1.0)) - (time.time() - loop_start)))
 
+    def _poll_elements(self, mode):
+        if not self._scan_lock.acquire(blocking=False):
+            return None
+        try:
+            img, ox, oy = capture_active_window() if mode == "window" else capture_screen()
+            if is_black_frame(img):
+                return None
+            img, ox, oy = self._apply_crops(img, ox, oy)
+            import numpy as np
+            small = np.asarray(img.convert("L").resize((160, 90)))
+            prev = getattr(self, "_last_poll_img", None)
+            if prev is not None and prev.shape == small.shape:
+                if float(np.mean(np.abs(small.astype(np.int16) - prev.astype(np.int16)))) < 1.5:
+                    return None
+            self._last_poll_img = small
+            raw = self.ocr.scan_image(img)
+            self._last_elements = raw
+            return self.shadow.filter_elements(raw)
+        except Exception as e:
+            logger.debug(f"Error en reescaneo periódico: {e}")
+            return None
+        finally:
+            self._scan_lock.release()
+
     def _start_scan(self, mode, img_data=None):
         if self._scan_lock.locked(): return
         threading.Thread(target=self._do_scan, args=(mode, img_data), daemon=True).start()
@@ -424,7 +448,8 @@ class WinOCRScanner:
         if elements:
             self.tts.play_scan_success()
             self.tts.speak(f"{len(elements)} resultados.", interrupt=True)
-            nav = ElementNavigator(self.tts, self.config, ox, oy, rescan_callback=lambda: self._start_scan(mode))
+            self._last_poll_img = None
+            nav = ElementNavigator(self.tts, self.config, ox, oy, rescan_callback=lambda: self._start_scan(mode), poll_callback=lambda: self._poll_elements(mode))
             self.active_navigator = nav
             try:
                 nav.navigate(elements)

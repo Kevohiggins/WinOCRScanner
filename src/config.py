@@ -65,6 +65,8 @@ DEFAULT_CONFIG = {
         "hotkey_manual": "ctrl+alt+f1",
         "auto_rescan_after_click": False,
         "auto_rescan_delay": 5,
+        "auto_rescan_periodic": False,
+        "auto_rescan_interval": 3,
         "hotkey_toggle_auto_rescan": "ctrl+alt+a",
         "translate_type": "disabled",
         "translate_service": "google",

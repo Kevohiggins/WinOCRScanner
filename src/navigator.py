@@ -70,9 +70,10 @@ def string_to_hotkey(s, default_s=""):
     return vk, mask
 
 class ElementNavigator:
-    def __init__(self, tts, config, offset_x=0, offset_y=0, rescan_callback=None):
+    def __init__(self, tts, config, offset_x=0, offset_y=0, rescan_callback=None, poll_callback=None):
         self.tts = tts; self.config = config; self.offset_x = offset_x; self.offset_y = offset_y
         self.rescan_callback = rescan_callback
+        self.poll_callback = poll_callback
         self.elements = []; self.index = -1; self._hook = None; self._running = False
         self._thread_id = None
         self._hotkey_actions = {}
@@ -113,6 +114,10 @@ class ElementNavigator:
         # Auto-anunciar el primer elemento para confirmar que la navegación inició
         self._on_next()
 
+        if self.config.get("auto_rescan_periodic", False) and self.poll_callback:
+            import threading
+            threading.Thread(target=self._periodic_poll_loop, daemon=True).start()
+
         self._thread_id = kernel32.GetCurrentThreadId()
         msg = ctypes.wintypes.MSG()
         while self._running and user32.GetMessageW(ctypes.byref(msg), 0, 0, 0) > 0:
@@ -127,6 +132,22 @@ class ElementNavigator:
             self._hook = None
         if self._thread_id:
             user32.PostThreadMessageW(self._thread_id, 0x0012, 0, 0)
+
+    def _periodic_poll_loop(self):
+        interval = max(1.0, float(self.config.get("auto_rescan_interval", 3)))
+        while self._running:
+            time.sleep(interval)
+            if not self._running:
+                break
+            new_els = self.poll_callback()
+            if not self._running or not new_els:
+                continue
+            if [e.text for e in new_els] != [e.text for e in self.elements]:
+                cur_text = self.elements[self.index].text if 0 <= self.index < len(self.elements) else None
+                new_idx = next((i for i, e in enumerate(new_els) if e.text == cur_text), None) if cur_text else None
+                self.elements = new_els
+                self.index = new_idx if new_idx is not None else min(max(0, self.index), len(new_els) - 1)
+                self.word_index = -1
 
     def _get_current_mask(self):
         mask = 0
