@@ -224,6 +224,12 @@ class ConfigWindow(wx.Dialog):
         rescan_sizer.Add(self.rescan_delay, 0, wx.LEFT, 10)
         sizer.Add(rescan_sizer, 0, wx.BOTTOM, 20)
 
+        periodic_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        periodic_sizer.Add(wx.StaticText(self.tab_general, label="Intervalo reescaneo periódico (seg):"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 20)
+        self.rescan_interval = wx.SpinCtrl(self.tab_general, min=1, max=60)
+        periodic_sizer.Add(self.rescan_interval, 0, wx.LEFT, 10)
+        sizer.Add(periodic_sizer, 0, wx.BOTTOM, 20)
+
         self.tab_general.SetSizer(sizer)
 
     def _add_spin(self, parent, sizer, label, min_v, max_v):
@@ -499,6 +505,7 @@ class ConfigWindow(wx.Dialog):
         self.check_rescan.SetValue(c.get("auto_rescan_after_click", False))
         self.check_rescan_periodic.SetValue(c.get("auto_rescan_periodic", False))
         self.rescan_delay.SetValue(int(c.get("auto_rescan_delay", 5)))
+        self.rescan_interval.SetValue(int(c.get("auto_rescan_interval", 3)))
 
         self.dyn_target.SetSelection(0 if c.get("dynamic_target", "screen") == "screen" else 1)
         self.dyn_interval.SetValue(int(c.get("dynamic_interval", 1.0) * 10))
@@ -542,6 +549,7 @@ class ConfigWindow(wx.Dialog):
         self.temp_config["auto_rescan_after_click"] = self.check_rescan.GetValue()
         self.temp_config["auto_rescan_periodic"] = self.check_rescan_periodic.GetValue()
         self.temp_config["auto_rescan_delay"] = self.rescan_delay.GetValue()
+        self.temp_config["auto_rescan_interval"] = self.rescan_interval.GetValue()
 
         self.temp_config["dynamic_target"] = "screen" if self.dyn_target.GetSelection() == 0 else "window"
         self.temp_config["dynamic_interval"] = self.dyn_interval.GetValue() / 10.0
